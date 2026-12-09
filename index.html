@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Support Draft Advisor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Draft-aware support pick options for League of Legends ranked, from a model trained on 500k+ high-elo games.">
+<link rel="stylesheet" href="style.css"></head><body>
+<nav class="top"><span class="brand">Support Draft Advisor</span><a href="index.html" class=on>Draft board</a><a href="tierlist.html">Support tiers</a><a href="about.html">How it works</a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></nav>
+<div class="note" style="max-width:1500px;margin:12px auto 0;padding:10px 18px;color:var(--muted);font-size:12px">Fill in the picks you can see in champ select. The table lists support options for that draft with their estimated win chance and why. Bans and enemy picks you can't see yet are accounted for. Supports picked in under 1% of games are left out.</div>
+<header>
+  <label>Your side <span class="seg" id="sideSeg"><button data-v="blue">Blue</button><button data-v="red">Red</button></span></label>
+  <label>Tier <select id="tier"></select></label>
+  <label>Region <select id="region"></select></label>
+  <label><input type="checkbox" id="usePool"> My pool only</label>
+  <label>Pool <input type="text" id="poolText" placeholder="Nami, Thresh, Rakan, …" size="34"></label>
+  <button id="reset">Reset draft</button>
+</header>
+<main>
+  <section class="team blue" id="blueTeam"><h2>Blue side</h2><div class="slots"></div><div class="bans-label">Bans</div><div class="bans"></div></section>
+  <section class="center">
+    <div class="tools"><input type="text" id="search" placeholder="Search champion…"><span class="seg" id="roleSeg"></span></div>
+    <p class="hint" id="hint">Click a slot, then a champion. Click a filled slot to clear it.</p>
+    <div class="grid" id="grid"></div>
+    <div class="recs"><div id="summary"></div><h3 id="recTitle">Your options: Support</h3><div class="sub" id="recSub">Loading model…</div>
+      <table><thead><tr><th>#</th><th>Champion</th><th title="Estimated win %, assuming enemies who have not picked yet counter you when they can">adj%</th><th title="Model uncertainty (ensemble spread)">±</th><th title="Estimated win % if unseen picks are average">win%</th><th title="Chance an unseen enemy has a strong counter to this pick">cntr%</th><th title="The common enemy pick that hurts this option most, in points">top threat</th><th title="Points from synergy with your known teammates">syn</th><th title="Points from matchups against known enemies">mu</th></tr></thead>
+      <tbody id="recBody"></tbody></table><div class="err" id="err"></div></div>
+  </section>
+  <section class="team red" id="redTeam"><h2>Red side</h2><div class="slots"></div><div class="bans-label">Bans</div><div class="bans"></div></section>
+</main>
+<footer>These are options, not orders: draft-only estimates from aggregate ranked games that leave out player skill. Rows marked "tie" are equally good, so pick what you enjoy and play best.</footer>
+
+<div class="legal">Support Draft Advisor isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.<br><a href="terms.html">Terms of Service</a> · <a href="privacy.html">Privacy Policy</a> · <a href="about.html">How it works</a></div>
+<script src="scorer.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+let META=null, CH={}, roleFilter='ALL', SC={}, MODEL=null;
+const S={side:'blue',picks:{blue:{},red:{}},bans:{blue:[null,null,null,null,null],red:[null,null,null,null,null]},
+  sel:{team:'blue',kind:'pick',key:'TOP'},tier:'EMERALD',region:'NA1',usePool:false,pool:[],
+  myRole:'UTILITY',hovers:{}};
+try{Object.assign(S,JSON.parse(localStorage.getItem('sda-settings')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('sda-settings',JSON.stringify({side:S.side,tier:S.tier,region:S.region,usePool:S.usePool,pool:S.pool}))}catch(e){}};
+const COMPACT=new URLSearchParams(location.search).has('compact');if(COMPACT)document.body.classList.add('compact');
+const icon=c=>META.version&&CH[c]?`https://ddragon.leagueoflegends.com/cdn/${META.version}/img/champion/${CH[c].icon}.png`:'';
+const img=(c,cls='')=>c?(icon(c)?`<img class="${cls}" src="${icon(c)}" alt="" onerror="this.style.visibility='hidden'">`:`<div class="ph ${cls}">${CH[c]?CH[c].display.slice(0,3):'?'}</div>`):`<div class="ph ${cls}"></div>`;
+const used=()=>{const u=new Set();for(const t of['blue','red']){Object.values(S.picks[t]).forEach(c=>c&&u.add(c));S.bans[t].forEach(c=>c&&u.add(c))}return u};
+const disp=c=>CH[c]?CH[c].display:c;
+
+function renderTeams(){
+  for(const t of['blue','red']){
+    const box=$(`#${t}Team .slots`);box.innerHTML='';
+    META.roles.forEach(r=>{
+      const c=S.picks[t][r], mine=(t===S.side&&r===S.myRole), hv=(!c&&t===S.side&&S.hovers[r])||null;
+      const d=document.createElement('div');
+      d.className='slot'+(S.sel&&S.sel.team===t&&S.sel.kind==='pick'&&S.sel.key===r?' sel':'')+(mine?' mine':'')+(hv?' hover':'');
+      d.innerHTML=`${img(c||hv)}<div><div class="role">${META.roleLabels[r]}</div><div class="name">${c?disp(c):''}</div>${hv?`<div class="hv">hovering ${disp(hv)}</div>`:''}</div>${mine?'<span class="you">YOU</span>':''}`;
+      d.onclick=()=>{if(c){S.picks[t][r]=null}S.sel={team:t,kind:'pick',key:r};update()};
+      box.appendChild(d)});
+    const bb=$(`#${t}Team .bans`);bb.innerHTML='';
+    S.bans[t].forEach((c,i)=>{const d=document.createElement('div');
+      d.className='ban'+(c?' filled':'')+(S.sel&&S.sel.team===t&&S.sel.kind==='ban'&&S.sel.key===i?' sel':'');
+      d.innerHTML=c&&icon(c)?`<img src="${icon(c)}" title="${disp(c)}">`:(c?`<div class="ph" style="width:100%;height:100%">${disp(c).slice(0,3)}</div>`:'');
+      d.onclick=()=>{if(c){S.bans[t][i]=null}S.sel={team:t,kind:'ban',key:i};update()};bb.appendChild(d)});
+  }
+  $('#hint').textContent=S.sel?`Choosing: ${S.sel.team} ${S.sel.kind==='pick'?META.roleLabels[S.sel.key]:'ban '+(S.sel.key+1)}. Click a champion, or a filled slot to clear it.`:'Click a slot, then a champion.';
+}
+function renderGrid(){
+  const q=$('#search').value.trim().toLowerCase().replace(/[^a-z0-9]/g,''), u=used(), pool=new Set(S.pool);
+  const g=$('#grid');g.innerHTML='';
+  META.champions.forEach(c=>{
+    if(roleFilter!=='ALL'&&!c.roles.includes(roleFilter))return;
+    if(q&&!c.display.toLowerCase().replace(/[^a-z0-9]/g,'').includes(q)&&!c.name.toLowerCase().includes(q))return;
+    const d=document.createElement('div');d.className='champ'+(u.has(c.name)?' used':'')+(pool.has(c.name)?' inpool':'');
+    d.innerHTML=`${img(c.name)}${c.display}`;d.title=c.display+' (shift-click: add/remove from your pool)';
+    d.onclick=e=>{if(e.shiftKey){togglePool(c.name);return}place(c.name)};g.appendChild(d)});
+}
+function togglePool(c){const i=S.pool.indexOf(c);i>=0?S.pool.splice(i,1):S.pool.push(c);$('#poolText').value=S.pool.map(disp).join(', ');save();renderGrid();recommend()}
+function nextEmpty(team,kind){
+  if(kind==='pick'){const r=META.roles.find(r=>!S.picks[team][r]&&!(team===S.side&&r===S.myRole));return r?{team,kind,key:r}:null}
+  const i=S.bans[team].findIndex(x=>!x);return i>=0?{team,kind,key:i}:null}
+function place(c){
+  if(!S.sel)return;const {team,kind,key}=S.sel;
+  if(kind==='pick')S.picks[team][key]=c;else S.bans[team][key]=c;
+  S.sel=nextEmpty(team,kind)||nextEmpty(team==='blue'?'red':'blue',kind);$('#search').value='';update()}
+let timer=null, reqId=0;
+function recommend(){clearTimeout(timer);timer=setTimeout(async()=>{
+  const id=++reqId;$('#err').textContent='';
+  const other=S.side==='blue'?'red':'blue';
+  const mine=Object.assign({},S.hovers,S.picks[S.side]);delete mine[S.myRole];
+  const body={side:S.side,myRole:S.myRole,picks:{[S.side]:mine,[other]:S.picks[other]},
+    bans:[...S.bans.blue,...S.bans.red].filter(Boolean),tier:S.tier,region:S.region,pool:S.usePool?S.pool:[]};
+  try{const key=S.tier+'|'+S.region;SC[key]=SC[key]||new Scorer(MODEL,{tier:S.tier,region:S.region});const sc=SC[key];
+    const allies={};for(const [r,c] of Object.entries(body.picks[S.side]))if(c&&r!==S.myRole)allies[r]=c;
+    const enemies={};for(const [r,c] of Object.entries(body.picks[other]))if(c)enemies[r]=c;
+    const res=sc.rank(allies,enemies,body.bans,body.pool.length?body.pool:null,S.myRole,S.side);
+    const j={results:res.slice(0,15),unseenEnemies:META.roles.filter(r=>!(r in enemies)),tier:sc.ti>=0?S.tier:null};if(id!==reqId)return;
+    const n=j.unseenEnemies.length;
+    $('#recSub').textContent=(n?`${n} enemy pick${n>1?'s':''} unseen: ranked by counterpick-adjusted win% (adj%).`:'All enemies locked: ranked by straight win%.')
+      +` Patch ${META.patch} · ${j.tier||S.tier+' (shared)'} · ${S.region}`+(S.usePool?' · your pool':'');
+    const fmt=(v,d=1)=>(v>=0?'+':'')+v.toFixed(d);
+    $('#recBody').innerHTML=j.results.map((x,i)=>`<tr class="rec" data-c="${x.champ}">
+      <td>${i+1}</td><td>${img(x.champ)}${disp(x.champ)}${x.tie?'<span class="tag">tie</span>':''}${x.games<200?'<span class="tag">low sample</span>':''}</td>
+      <td><b>${(x.adj*100).toFixed(1)}</b></td><td class="dim">${(x.sd*100).toFixed(1)}</td><td>${(x.win*100).toFixed(1)}</td>
+      <td class="${x.cntr>0.2?'neg':'dim'}">${Math.round(x.cntr*100)}%</td><td class="dim">${x.threat?disp(x.threat)+' '+Math.round(x.threatPp):''}</td>
+      <td class="${x.syn>0.3?'pos':x.syn<-0.3?'neg':'dim'}">${fmt(x.syn)}</td><td class="${x.mu>0.3?'pos':x.mu<-0.3?'neg':'dim'}">${fmt(x.mu)}</td></tr>`).join('')
+      ||'<tr><td colspan="9" class="dim">No candidates (pool empty or all taken).</td></tr>';
+    document.querySelectorAll('tr.rec').forEach(tr=>tr.onclick=()=>{S.picks[S.side][S.myRole]=tr.dataset.c;update()});
+    $('#recTitle').textContent=`Your options: ${META.roleLabels[S.myRole]}`;
+    const sum=(t)=>META.roles.map(r=>S.picks[t][r]||(t===S.side&&S.hovers[r]?'('+disp(S.hovers[r])+')':null)).filter(Boolean).map(x=>x.startsWith('(')?x:disp(x)).join(', ')||'-';
+    $('#summary').innerHTML=`<b style="color:var(--${S.side})">You</b> (${S.side}, ${META.roleLabels[S.myRole]}): ${sum(S.side)}<br><b style="color:var(--${other})">Enemy</b>: ${sum(other)}`
+      +([...S.bans.blue,...S.bans.red].some(Boolean)?`<br>Bans: ${[...S.bans.blue,...S.bans.red].filter(Boolean).map(disp).join(', ')}`:'');
+  }catch(e){$('#err').textContent='Something went wrong: '+e.message}},60)}
+function update(){renderTeams();renderGrid();recommend()}
+(async()=>{
+  MODEL=await (await fetch('model.json')).json();
+  META={champions:MODEL.champions.slice().sort((a,b)=>a.display.localeCompare(b.display)),version:MODEL.version,roles:MODEL.roles,
+    roleLabels:{TOP:'Top',JUNGLE:'Jungle',MIDDLE:'Mid',BOTTOM:'ADC',UTILITY:'Support'},tiers:MODEL.tiers,regions:MODEL.regions,patch:MODEL.patch};
+  META.champions.forEach(c=>CH[c.name]=c);
+  const opt=(sel,vals,cur)=>{sel.innerHTML=vals.map(v=>`<option ${v===cur?'selected':''}>${v}</option>`).join('')};
+  if(!META.tiers.includes(S.tier))S.tier=META.tiers.includes('EMERALD')?'EMERALD':META.tiers[0];
+  if(!META.regions.includes(S.region))S.region=META.regions.includes('NA1')?'NA1':META.regions[0];
+  opt($('#tier'),META.tiers,S.tier);opt($('#region'),META.regions,S.region);
+  $('#tier').onchange=e=>{S.tier=e.target.value;save();recommend()};$('#region').onchange=e=>{S.region=e.target.value;save();recommend()};
+  const seg=()=>document.querySelectorAll('#sideSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.side));
+  document.querySelectorAll('#sideSeg button').forEach(b=>b.onclick=()=>{S.side=b.dataset.v;save();seg();update()});seg();
+  $('#roleSeg').innerHTML=['ALL',...META.roles].map(r=>`<button data-r="${r}">${r==='ALL'?'All':META.roleLabels[r]}</button>`).join('');
+  const rseg=()=>document.querySelectorAll('#roleSeg button').forEach(b=>b.classList.toggle('on',b.dataset.r===roleFilter));
+  document.querySelectorAll('#roleSeg button').forEach(b=>b.onclick=()=>{roleFilter=b.dataset.r;rseg();renderGrid()});rseg();
+  $('#usePool').checked=S.usePool;$('#usePool').onchange=e=>{S.usePool=e.target.checked;save();recommend()};
+  S.pool=S.pool.filter(c=>CH[c]);$('#poolText').value=S.pool.map(disp).join(', ');
+  $('#poolText').onchange=e=>{const byKey={};META.champions.forEach(c=>{byKey[c.display.toLowerCase().replace(/[^a-z0-9]/g,'')]=c.name;byKey[c.name.toLowerCase()]=c.name});
+    S.pool=e.target.value.split(',').map(x=>byKey[x.trim().toLowerCase().replace(/[^a-z0-9]/g,'')]).filter(Boolean);
+    e.target.value=S.pool.map(disp).join(', ');save();renderGrid();recommend()};
+  $('#search').oninput=renderGrid;
+  $('#search').onkeydown=e=>{if(e.key!=='Enter')return;
+    // best match: exact name, then starts-with, then first visible
+    const q=$('#search').value.trim().toLowerCase().replace(/[^a-z0-9]/g,''), u=used();
+    const key=c=>c.display.toLowerCase().replace(/[^a-z0-9]/g,'');
+    const avail=META.champions.filter(c=>!u.has(c.name)&&(roleFilter==='ALL'||c.roles.includes(roleFilter)));
+    const hit=avail.find(c=>key(c)===q||c.name.toLowerCase()===q)||avail.find(c=>key(c).startsWith(q))||avail.find(c=>key(c).includes(q));
+    if(hit)place(hit.name)};
+  $('#reset').onclick=()=>{S.picks={blue:{},red:{}};S.bans={blue:[null,null,null,null,null],red:[null,null,null,null,null]};
+    S.sel={team:S.side,kind:'pick',key:'TOP'};update()};
+  S.sel={team:S.side,kind:'pick',key:'TOP'};update();
+})();
+</script></body></html>

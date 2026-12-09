@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Support tiers · Support Draft Advisor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Draft-aware support pick options for League of Legends ranked, from a model trained on 500k+ high-elo games.">
+<link rel="stylesheet" href="style.css"></head><body>
+<nav class="top"><span class="brand">Support Draft Advisor</span><a href="index.html">Draft board</a><a href="tierlist.html" class=on>Support tiers</a><a href="about.html">How it works</a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></nav>
+<main style="display:block;max-width:900px">
+<h2 style="margin:4px 0 6px">Support options before any picks are visible</h2>
+<p class="hint">Blind-pick view: nothing locked yet, so every option is scored against what enemies could still pick. <b>Safe blind</b> picks rarely get countered; <b>counterpick</b> options are better saved for later in the draft. Differences under about a point are ties.</p>
+<div class="tools"><label class="hint" style="margin:0">Tier <select id="tier"></select></label>
+<label class="hint" style="margin:0">Region <select id="region"></select></label>
+<label class="hint" style="margin:0">Side <select id="side"><option value="blue">Blue</option><option value="red">Red</option></select></label></div>
+<div class="recs"><table><thead><tr><th>#</th><th>Champion</th><th title="Estimated win % when picked first, assuming enemies counter you when they can">blind win%</th><th title="Chance an enemy who has not picked yet has a strong counter">cntr%</th><th>use it</th><th title="Share of support picks on the latest patch">pick rate</th></tr></thead><tbody id="tb"></tbody></table></div>
+<p class="hint" style="margin-top:10px">Patch <span id="patch"></span>. Supports picked in under 1% of games are not listed.</p></main>
+<div class="legal">Support Draft Advisor isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.<br><a href="terms.html">Terms of Service</a> · <a href="privacy.html">Privacy Policy</a> · <a href="about.html">How it works</a></div>
+<script src="scorer.js"></script><script>
+(async()=>{const M=await (await fetch('model.json')).json();const CH={};M.champions.forEach(c=>CH[c.name]=c);
+const $=s=>document.querySelector(s);const opt=(el,v,cur)=>el.innerHTML=v.map(x=>`<option ${x===cur?'selected':''}>${x}</option>`).join('');
+opt($('#tier'),M.tiers,M.tiers.includes('EMERALD')?'EMERALD':M.tiers[0]);opt($('#region'),M.regions,M.regions.includes('NA1')?'NA1':M.regions[0]);$('#patch').textContent=M.patch;
+const icon=c=>`https://ddragon.leagueoflegends.com/cdn/${M.version}/img/champion/${CH[c].icon}.png`;
+function draw(){const sc=new Scorer(M,{tier:$('#tier').value,region:$('#region').value});
+ const res=sc.rank({},{},[],null,'UTILITY',$('#side').value);
+ $('#tb').innerHTML=res.map((x,i)=>{const use=x.cntr<0.05?'<span class="pos">safe blind</span>':x.cntr>0.3?'<span class="neg">counterpick</span>':'<span class="dim">flexible</span>';
+  return `<tr><td>${i+1}</td><td><img src="${icon(x.champ)}" alt="">${CH[x.champ].display}${x.tie?'<span class="tag">tie</span>':''}</td><td><b>${(x.adj*100).toFixed(1)}</b></td><td>${Math.round(x.cntr*100)}%</td><td>${use}</td><td class="dim">${sc.pickRate(x.champ,'UTILITY').toFixed(1)}%</td></tr>`}).join('')}
+['#tier','#region','#side'].forEach(s=>$(s).onchange=draw);draw()})();</script></body></html>

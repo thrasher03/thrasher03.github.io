@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>How it works · Support Draft Advisor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Draft-aware support pick options for League of Legends ranked, from a model trained on 500k+ high-elo games.">
+<link rel="stylesheet" href="style.css"></head><body>
+<nav class="top"><span class="brand">Support Draft Advisor</span><a href="index.html">Draft board</a><a href="tierlist.html">Support tiers</a><a href="about.html" class=on>How it works</a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></nav>
+<div class="doc"><h1>How it works</h1>
+<p>Support Draft Advisor estimates how each support champion fits the draft you can see in champion select. It is built for support players who play many champions and want to pick for the draft rather than from habit. It shows several options with their reasons; it never picks for you.</p>
+<h2>Data</h2>
+<p>The model learns from 586,307 ranked solo/duo games (mostly Master to Challenger, plus Gold to Diamond) across all regions, collected through the official Riot Games API. It uses only aggregate information: the ten champions and their roles, the patch, the rank of the lobby, the region and which team won. No player names or Riot IDs are stored or shown, and the site never looks up individual players.</p>
+<h2>Model</h2>
+<ul>
+<li><b>Champion strength</b> for each champion in each role, tracked patch to patch so balance changes show up quickly.</li>
+<li><b>Synergy and matchups</b> for the role pairs that matter to a support: your ADC and jungler, the enemy bot lane and jungler. Champions with similar kits (crowd control, range, mobility, durability) share information, which keeps rarely seen pairings sensible.</li>
+<li><b>Fair comparison.</b> During training the model separately accounts for things that are not the draft: how experienced each player is on their champion, autofill, new or smurf accounts, and games with an AFK player. Recommendations then compare champions as if everyone played them equally well, so popular comfort picks are not overrated.</li>
+<li><b>Picks still to come.</b> When enemies have not picked yet, each option's estimate includes the chance that one of them has a strong counter (using typical champion pools of about 7). Early in the draft this favors safe picks; when every enemy is locked, it becomes a straight matchup comparison.</li>
+<li><b>Uncertainty.</b> Five models trained on resampled data; when options are within their disagreement they are marked as ties.</li>
+</ul>
+<h2>Validation</h2>
+<p>Every version is tested on the most recent 10% of games, which the model never saw. On the current version the draft model reaches an AUC of 0.599 (log loss 0.6777). In a separate check, teams whose support the model rated as a better choice for their draft did win more, by about as much as it predicted. Shown edges are scaled down whenever that check finds them overstated.</p>
+<h2>What it can't do</h2>
+<p>Draft decides only a few percent of who wins. Your skill on a champion, your teammates and the game itself matter far more, so a 1 to 2 point edge is a tiebreaker, not a guarantee. Supports picked in under 1% of games are left out because there is too little data to recommend them reliably.</p>
+<h2>Fair play</h2>
+<p>The site uses only information you can already see in champion select. It does not read the game client, reveal hidden players, track anything in a live game, or automate picks.</p>
+</div>
+<div class="legal">Support Draft Advisor isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.<br><a href="terms.html">Terms of Service</a> · <a href="privacy.html">Privacy Policy</a> · <a href="about.html">How it works</a></div>
+</body></html>
